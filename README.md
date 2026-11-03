@@ -141,6 +141,12 @@ const fromUrl = await extractUrl('https://example.com/post', { plain: false });
 // articleOnly: true 只存正文，不给就整页（去广告）；assetsDir / embedImages 存图片
 const { html: page, warnings, stats } = await styledHtml(html, 'https://example.com/post');
 
+// 想和原站排得不一样：siteStyles 按域名补一段 CSS，排在站点样式后面（子域也命中）。
+// web-extract 自己不带任何一条，由调用方配，见 docs/styled-html.md
+await styledHtml(html, url, {
+  siteStyles: [{ hosts: ['example.com'], css: '.title{text-align:center!important}' }],
+});
+
 // 转存图床：读 ~/.config/web-extract/.env 的配置，见 docs/image-host.md
 import { createImageUploader } from 'web-extract/image-host';
 await styledHtml(html, url, { uploadImage: createImageUploader() });
