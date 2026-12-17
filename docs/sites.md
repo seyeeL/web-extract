@@ -413,8 +413,8 @@ UTC 07:19 加八小时正好）。老版页面有 `<time datetime>` 就直接用
 
 | 项 | 取法 |
 |----|------|
-| 正文 | `app-topic-detail app-talk-content .content`，分段靠 `\n`（`keepLineBreaks`） |
-| 配图 | `app-topic-detail app-talk-content app-image-gallery`，排在文字后面 |
+| 正文 | `app-topic-detail` 下的 `app-talk-content .content`（普通短帖）、`app-answer-content`（问答：`.question` 转引用 + `.answer`）、`app-question-content`（未答提问）、`app-task-content`（作业）、`app-solution-content`（作业提交），分段靠 `\n`（`keepLineBreaks`） |
+| 配图 | 上述内容组件内的 `app-image-gallery`，排在对应文字后面 |
 | 作者 | `app-topic-header .role`（星主是 `.role.owner`，成员是 `.role.member`） |
 | 时间 | `app-topic-header .date`，只留 `YYYY-MM-DD HH:mm`，后面的「阅读人数 32」切掉 |
 | 标题 | 主题没有标题，取正文开头（页面标题是正文前二十来个字加「...-知识星球」） |

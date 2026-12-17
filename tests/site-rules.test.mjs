@@ -725,6 +725,65 @@ test('知识星球主页上点开的详情浮层：信息流里的其它主题�
 	assert.equal(article.author, '鞋子');
 });
 
+test('知识星球问答帖：提问转引用、配图各归其位、去掉展开按钮且不混入信息流', () => {
+	const { document } = parseHTML(`<html><head><title>某星球-知识星球</title></head><body>
+		<app-topic><app-talk-content><div class="talk-content-container"><div class="content">信息流旧帖</div></div></app-talk-content></app-topic>
+		<app-topic-detail><div class="topic-detail-panel">
+			<app-topic-header><div class="header-container"><div class="author">
+				<div class="info"><div class="role owner">星主</div><div class="date"> 2026-12-15 00:12 </div></div>
+			</div></div></app-topic-header>
+			<app-answer-content><div class="answer-content-container">
+				<div class="question"><div class="content">
+					<div class="question-owner"><span>小明</span> 提问： </div>
+					<span class="question-contain">问题第一行\n\n<a class="hashtag" href="https://wx.zsxq.com/tags/答疑/1">#答疑 </a>问题第二行</span>
+					<app-image-gallery><img class="item" src="https://images.zsxq.com/q1"></app-image-gallery>
+					<p class="showAllQuestion"> 展开全部 </p>
+				</div></div>
+				<div class="answer">回答第一段\n\n回答第二段</div>
+				<p class="showAll"> 展开全部 </p>
+				<app-image-gallery><img class="item" src="https://images.zsxq.com/a1"></app-image-gallery>
+			</div></app-answer-content>
+			<div class="comment-container"><app-comment-item><div class="text">评论噪声</div></app-comment-item></div>
+		</div></app-topic-detail>
+	</body></html>`);
+	const article = extractArticle(document, 'https://wx.zsxq.com/group/1');
+	const markdown = htmlToMarkdown(article.root);
+	assert.equal(article.author, '星主');
+	assert.equal(article.publishedAt, '2026-12-15 00:12');
+	assert.match(markdown, /^> 小明 提问：问题第一行/);
+	assert.match(markdown, /> #答疑 问题第二行/);
+	assert.match(markdown, /> !\[\]\(https:\/\/images\.zsxq\.com\/q1\)/);
+	assert.match(markdown, /回答第一段\n\n回答第二段/);
+	assert.match(markdown, /!\[\]\(https:\/\/images\.zsxq\.com\/a1\)$/);
+	assert.doesNotMatch(markdown, /展开全部|信息流旧帖|评论噪声|tags\//);
+});
+
+test('知识星球未答提问与作业帖：照常收正文和配图', () => {
+	const qaPage = parseHTML(`<html><body><app-topic-detail><div class="topic-detail-panel">
+		<app-topic-header><div class="info"><div class="role member">小明</div><div class="date"> 2026-12-15 09:00 </div></div></app-topic-header>
+		<app-question-content><div class="question-content-container">
+			<div class="header"><div class="owner">向 星主 提问</div></div>
+			<div class="content">一个未回答的问题</div>
+			<app-image-gallery><img class="item" src="https://images.zsxq.com/uq1"></app-image-gallery>
+		</div></app-question-content>
+	</div></app-topic-detail></body></html>`).document;
+	const qArt = extractArticle(qaPage, 'https://wx.zsxq.com/group/1');
+	const qMd = htmlToMarkdown(qArt.root);
+	assert.match(qMd, /向 星主 提问/);
+	assert.match(qMd, /一个未回答的问题/);
+	assert.match(qMd, /!\[\]\(https:\/\/images\.zsxq\.com\/uq1\)/);
+
+	const taskPage = parseHTML(`<html><body><app-topic-detail><div class="topic-detail-panel">
+		<app-topic-header><div class="info"><div class="role owner">星主</div><div class="date"> 2026-12-15 10:00 </div></div></app-topic-header>
+		<app-task-content><div class="task-content-container">
+			<div class="content">本周作业要求</div>
+			<p class="showAll"> 展开全部 </p>
+		</div></app-task-content>
+	</div></app-topic-detail></body></html>`).document;
+	const tArt = extractArticle(taskPage, 'https://wx.zsxq.com/group/1');
+	assert.equal(htmlToMarkdown(tArt.root), '本周作业要求');
+});
+
 const gistPage = (...labels) => `<html><head>
 	<meta property="og:title" content="LLM Wiki v2">
 	<meta property="article:author" content="262588213843476">

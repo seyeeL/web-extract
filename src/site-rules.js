@@ -743,6 +743,26 @@ function doubanComments(doc) {
 	return [heading, ...blocks];
 }
 
+/**
+ * 知识星球问答帖的提问块：`.question-owner` 是独立块级 div，直接转 markdown 会和问题正文拆成两段，
+ * 下游取首行当标题时只剩「某某 提问：」。把提问者和问题正文并进同一段，配图接在后面。
+ */
+function formatZsxqQuestion(doc, el) {
+	const owner = (el.querySelector('.question-owner')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+	const body = el.querySelector('.question-contain');
+	const galleries = Array.from(el.querySelectorAll('app-image-gallery'));
+	if (!owner && !body && !galleries.length) return null;
+	const parts = [];
+	if (owner || body) {
+		const p = doc.createElement('p');
+		if (owner) p.appendChild(doc.createTextNode(owner));
+		if (body) p.appendChild(body.cloneNode(true));
+		parts.push(p);
+	}
+	for (const gallery of galleries) parts.push(gallery.cloneNode(true));
+	return parts;
+}
+
 export const SITE_RULES = [
 	{
 		name: '微信公众号',
@@ -970,12 +990,24 @@ export const SITE_RULES = [
 		hosts: ['wx.zsxq.com'],
 		// 主题详情有两种入口，DOM 都是 app-topic-detail：直接打开 /topic/<id> 的独立页，
 		// 和星球主页上点「查看详情」弹出的浮层（地址栏还是星球主页）。主页信息流里每条
-		// 主题也是 app-talk-content，不限定在 app-topic-detail 里就会把整页信息流收进来。
-		// 文字在前图片在后；配图在 app-talk-content 里面，评论区的图不在，不会混进来。
-		// 「...」「展开全部」是 .content 的兄弟节点，不点名正文里就没有它们
+		// 主题也是同套内容组件，不限定在 app-topic-detail 里就会把整页信息流收进来。
+		// 除普通短帖（app-talk-content）外，还有问答（app-answer-content）、未答提问
+		// （app-question-content）、作业（app-task-content）和作业提交（app-solution-content）。
+		// 文字在前图片在后；配图只取内容组件内的，评论区的图不在，不会混进来。
+		// 「...」「展开全部」是 .content 的兄弟节点，drop 里再兜底清掉问答里的展开按钮
 		root: [
 			'app-topic-detail app-talk-content .content',
 			'app-topic-detail app-talk-content app-image-gallery',
+			'app-topic-detail app-answer-content .question',
+			'app-topic-detail app-answer-content .answer',
+			'app-topic-detail app-answer-content > .answer-content-container > app-image-gallery',
+			'app-topic-detail app-question-content .owner',
+			'app-topic-detail app-question-content .content',
+			'app-topic-detail app-question-content app-image-gallery',
+			'app-topic-detail app-task-content .content',
+			'app-topic-detail app-task-content app-image-gallery',
+			'app-topic-detail app-solution-content .content',
+			'app-topic-detail app-solution-content app-image-gallery',
 		],
 		author: 'app-topic-detail app-topic-header .role',
 		// 「 2026-04-28 09:55 阅读人数 32」：星主看得到阅读人数，跟在时间后面
@@ -986,12 +1018,16 @@ export const SITE_RULES = [
 		},
 		// 主题没有标题，页面标题是正文前二十来个字加「...-知识星球」
 		titleFromBody: true,
-		// 表情是 <img>（assets_dweb/images/emoji/得意.png），下游转存图片时会一张张传上去
-		drop: ['img.emoji_local'],
+		// 表情是 <img>（assets_dweb/images/emoji/得意.png），下游转存图片时会一张张传上去；
+		// 问答帖的 .showAllQuestion / .showAll 在非截断态只靠 CSS display:none 藏着
+		drop: ['img.emoji_local', '.showAll', '.showAllQuestion'],
+		// 问答帖的提问块划成引用段，和回答正文分开
+		blockquote: ['.question'],
+		formatQuote: formatZsxqQuestion,
 		// #话题 指向站内标签页，@某人 指向站内个人足迹页，在笔记里都点不开；正文里的外链留着
 		unwrap: ['a.hashtag', 'a.noLinkIcon'],
 		// 正文的分段是文本里的 \n 加 CSS white-space，HTML 里没有 <p> 也没有 <br>
-		keepLineBreaks: ['.content'],
+		keepLineBreaks: ['.content', '.question-contain', '.answer'],
 	},
 	{
 		name: 'GitHub Gist',
