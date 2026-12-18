@@ -478,22 +478,13 @@ export function snapFullBody(doc, rule, url = '') {
 	return clone;
 }
 
-/**
- * 图片轮播（Swiper）换成不用 JS 也能翻的版本。存下来的页面不许跑脚本（头上有 CSP），
- * 原来那套靠 JS 挪 transform，只能停在当时那一张。
- *
- * 做法是单选框 + label：每张图前面放一个隐藏的 radio，左右箭头和圆点都是指向别的 radio 的
- * label，点了就切过去；Node 那边补的 CSS 按「第 k 个 radio 没选中 → 第 k 张藏起来」显示当前那张。
- * 箭头、页码、圆点放进每一张里，跟着那张一起显示，不用再按序号写规则。
- *
- * loop 模式首尾复制出来的那几张（swiper-slide-duplicate）去掉，按 data-swiper-slide-index 排回原顺序。
- * 站点自己的箭头、页码要 JS 才动，在规则的 styledDrop 里删。
- */
-export function snapCarousels(doc, body) {
-	let n = 0;
+/** 找出页面上能换成纯 CSS 轮播的容器：Swiper.js（小红书等）和公众号贴图页的自定义轮播。 */
+function findCarousels(body) {
+	const found = [];
+	const seen = new Set();
 	for (const wrapper of Array.from(body.querySelectorAll('.swiper-wrapper'))) {
 		const box = wrapper.parentElement;
-		if (!box || box.classList?.contains(SNAPSHOT_CAROUSEL_CLASS)) continue;
+		if (!box || seen.has(box)) continue;
 		const all = Array.from(wrapper.children).filter((el) => el.classList?.contains('swiper-slide'));
 		if (!all.length) continue;
 		const order = (el) => Number(el.getAttribute('data-swiper-slide-index') ?? NaN);
@@ -503,25 +494,82 @@ export function snapCarousels(doc, body) {
 		if (slides.every((el) => Number.isFinite(order(el)))) slides.sort((a, b) => order(a) - order(b));
 		let active = slides.indexOf(activeEl);
 		if (active < 0 && activeEl) active = slides.findIndex((el) => order(el) === order(activeEl));
-		if (active < 0) active = 0;
+		seen.add(box);
+		found.push({ box, wrapper, slides, active: active < 0 ? 0 : active, swiperJs: true });
+	}
+	for (const media of Array.from(body.querySelectorAll('.share_media'))) {
+		const wrapper = Array.from(media.children).find((el) =>
+			Array.from(el.children).some((child) => child.classList?.contains('swiper_item')),
+		);
+		if (!wrapper) continue;
+		const slides = Array.from(wrapper.children).filter((el) => el.classList?.contains('swiper_item'));
+		if (!slides.length) continue;
+		// 整页存时外层有 .share_media_swiper_wrp（宽屏下比图片本身更宽，左右留白里放箭头不压图，
+		// 底下还带着 PC 缩略图栏）；只存正文（--article）时没有这层，退回 .share_media 本身
+		const wrp = media.closest?.('.share_media_swiper_wrp');
+		const box = wrp ?? media;
+		if (seen.has(box)) continue;
+		const controlsHost = wrp?.querySelector('.share_media_swiper') ?? null;
+		const pcThumbs = wrp ? Array.from(wrp.querySelectorAll('.swiper_indicator_item_pc')) : [];
+		const mobileDots = wrp ? Array.from(wrp.querySelectorAll('.swiper_dot')) : [];
+		let active = pcThumbs.findIndex((el) => el.classList.contains('swiper_indicator_item_pc_current'));
+		if (active < 0) active = mobileDots.findIndex((el) => el.classList.contains('swiper_dot_current'));
+		seen.add(box);
+		found.push({
+			box,
+			wrapper,
+			slides,
+			active: active < 0 ? 0 : active,
+			swiperJs: false,
+			controlsHost,
+			thumbs: pcThumbs.length === slides.length ? pcThumbs : [],
+		});
+	}
+	return found;
+}
+
+/** 去掉元素行内 style 里的 transform / transition，保留其它样式。 */
+function stripTransformStyle(el) {
+	const style = String(el.getAttribute('style') ?? '')
+		.split(';')
+		.filter((decl) => decl.trim() && !/^\s*(transform|transition(?:-duration)?)\s*:/i.test(decl))
+		.join(';');
+	if (style) el.setAttribute('style', style);
+	else el.removeAttribute('style');
+}
+
+/**
+ * 图片轮播（Swiper.js、公众号贴图页等）换成不用 JS 也能翻的版本。存下来的页面不许跑脚本
+ * （头上有 CSP），原来那套靠 JS 挪 transform，只能停在当时那一张。
+ *
+ * 做法是单选框 + label：每张图前面放一个隐藏的 radio，左右箭头和圆点/缩略图都是指向别的 radio 的
+ * label，点了就切过去；Node 那边补的 CSS 按「第 k 个 radio 没选中 → 第 k 张藏起来」显示当前那张。
+ * 普通轮播把箭头、页码、圆点放进每一张里；公众号 PC 贴图页有独立外框和底部缩略图栏，把左右箭头
+ * 放进外框两侧（不压图），底部缩略图直接改成可点击切换。
+ *
+ * Swiper loop 模式首尾复制出来的那几张（swiper-slide-duplicate）去掉，按 data-swiper-slide-index 排回原顺序。
+ * 站点自己的箭头、页码要 JS 才动，在规则的 styledDrop 里删。
+ */
+export function snapCarousels(doc, body) {
+	let n = 0;
+	for (const { box, wrapper, slides, active, swiperJs, controlsHost, thumbs = [] } of findCarousels(body)) {
+		if (box.classList?.contains(SNAPSHOT_CAROUSEL_CLASS)) continue;
 
 		// 只留真的那几张，transform 去掉（停在哪张由 CSS 管）
 		while (wrapper.firstChild) wrapper.removeChild(wrapper.firstChild);
 		for (const slide of slides) wrapper.appendChild(slide);
-		const style = String(wrapper.getAttribute('style') ?? '')
-			.split(';')
-			.filter((decl) => decl.trim() && !/^\s*(transform|transition-duration)\s*:/i.test(decl))
-			.join(';');
-		if (style) wrapper.setAttribute('style', style);
-		else wrapper.removeAttribute('style');
-		for (const name of ['swiper-button-prev', 'swiper-button-next', 'swiper-pagination', 'swiper-scrollbar']) {
-			for (const el of Array.from(box.parentElement?.querySelectorAll(`.${name}`) ?? [])) el.remove();
+		stripTransformStyle(wrapper);
+		if (swiperJs) {
+			for (const name of ['swiper-button-prev', 'swiper-button-next', 'swiper-pagination', 'swiper-scrollbar']) {
+				for (const el of Array.from(box.parentElement?.querySelectorAll(`.${name}`) ?? [])) el.remove();
+			}
 		}
 		if (slides.length < 2) continue;
 
 		n += 1;
 		const id = (i) => `web-extract-c${n}-${i + 1}`;
 		box.classList.add(SNAPSHOT_CAROUSEL_CLASS);
+		wrapper.classList.add(`${SNAPSHOT_CAROUSEL_CLASS}-track`);
 		const label = (i, cls, text, title) => {
 			const el = doc.createElement('label');
 			el.setAttribute('for', id(i));
@@ -530,6 +578,24 @@ export function snapCarousels(doc, body) {
 			if (text) el.appendChild(doc.createTextNode(text));
 			return el;
 		};
+
+		// 隐藏 radio 放在 box 最前面：无论轨道是直接子元素（Swiper）还是包在子容器里（公众号），~ 都能命中
+		const insertAnchor = box.firstChild;
+		const controls = controlsHost ? doc.createElement('div') : null;
+		if (controls) {
+			controls.setAttribute('class', `${SNAPSHOT_CAROUSEL_CLASS}-controls`);
+			controlsHost.appendChild(controls);
+		}
+		const hasThumbs = thumbs.length === slides.length;
+		if (hasThumbs) {
+			const list = box.querySelector('.swiper_indicator_list_pc');
+			if (list) stripTransformStyle(list);
+			thumbs.forEach((thumb, i) => {
+				thumb.classList.remove('swiper_indicator_item_pc_current');
+				thumb.appendChild(label(i, `${SNAPSHOT_CAROUSEL_CLASS}-thumb`, '', `第 ${i + 1} 张`));
+			});
+		}
+
 		slides.forEach((slide, i) => {
 			const radio = doc.createElement('input');
 			radio.setAttribute('type', 'radio');
@@ -538,21 +604,33 @@ export function snapCarousels(doc, body) {
 			radio.setAttribute('class', `${SNAPSHOT_CAROUSEL_CLASS}-radio`);
 			radio.setAttribute('aria-label', `第 ${i + 1} 张`);
 			if (i === active) radio.setAttribute('checked', '');
-			box.insertBefore(radio, wrapper);
+			box.insertBefore(radio, insertAnchor);
 
 			slide.classList.add(`${SNAPSHOT_CAROUSEL_CLASS}-slide`);
 			// 藏起来的那几张是懒加载的话，点过去才开始下，要白一会儿
 			for (const img of Array.from(slide.querySelectorAll('img[loading]'))) img.removeAttribute('loading');
-			if (i > 0) slide.appendChild(label(i - 1, `${SNAPSHOT_CAROUSEL_CLASS}-prev`, '‹', '上一张'));
-			if (i < slides.length - 1) slide.appendChild(label(i + 1, `${SNAPSHOT_CAROUSEL_CLASS}-next`, '›', '下一张'));
-			const count = doc.createElement('span');
-			count.setAttribute('class', `${SNAPSHOT_CAROUSEL_CLASS}-count`);
-			count.appendChild(doc.createTextNode(`${i + 1}/${slides.length}`));
-			slide.appendChild(count);
-			const dots = doc.createElement('span');
-			dots.setAttribute('class', `${SNAPSHOT_CAROUSEL_CLASS}-dots`);
-			slides.forEach((_, j) => dots.appendChild(label(j, j === i ? 'on' : '', '', `第 ${j + 1} 张`)));
-			slide.appendChild(dots);
+
+			if (controls) {
+				const nav = doc.createElement('div');
+				nav.setAttribute('class', `${SNAPSHOT_CAROUSEL_CLASS}-nav`);
+				if (i > 0) nav.appendChild(label(i - 1, `${SNAPSHOT_CAROUSEL_CLASS}-prev`, '‹', '上一张'));
+				if (i < slides.length - 1) nav.appendChild(label(i + 1, `${SNAPSHOT_CAROUSEL_CLASS}-next`, '›', '下一张'));
+				controls.appendChild(nav);
+			} else {
+				if (i > 0) slide.appendChild(label(i - 1, `${SNAPSHOT_CAROUSEL_CLASS}-prev`, '‹', '上一张'));
+				if (i < slides.length - 1) slide.appendChild(label(i + 1, `${SNAPSHOT_CAROUSEL_CLASS}-next`, '›', '下一张'));
+			}
+			// 已有底部缩略图栏时不再往图上叠页码和圆点，保持画面干净
+			if (!hasThumbs) {
+				const count = doc.createElement('span');
+				count.setAttribute('class', `${SNAPSHOT_CAROUSEL_CLASS}-count`);
+				count.appendChild(doc.createTextNode(`${i + 1}/${slides.length}`));
+				slide.appendChild(count);
+				const dots = doc.createElement('span');
+				dots.setAttribute('class', `${SNAPSHOT_CAROUSEL_CLASS}-dots`);
+				slides.forEach((_, j) => dots.appendChild(label(j, j === i ? 'on' : '', '', `第 ${j + 1} 张`)));
+				slide.appendChild(dots);
+			}
 		});
 	}
 	return n;
@@ -596,8 +674,9 @@ export function snapshotDocument(doc, url = '', options = {}) {
 	const articleOnly = options.articleOnly === true;
 	const rule = ruleFor(article.url);
 	const body = articleOnly ? snapSkeleton(doc, article) : snapFullBody(doc, rule, article.url);
-	snapStyledDrop(body, rule);
+	// 轮播转换放在 styledDrop 之前：公众号贴图页的当前页序号要从原站的指示器里读，读完再把原站控件删掉
 	snapCarousels(doc, body);
+	snapStyledDrop(body, rule);
 	snapSvgSprites(doc, body);
 	snapSanitize(body, base, { keepForms: !articleOnly });
 	const viewport = doc.querySelector('meta[name="viewport"]')?.getAttribute('content') ?? '';

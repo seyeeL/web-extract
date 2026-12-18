@@ -53,22 +53,24 @@ buildStyledHtml(snap, {
 
 ## 图片轮播
 
-Swiper 做的轮播（小红书多图笔记就是）靠 JS 挪 `transform` 换图，存下来不许跑脚本（头上有 CSP），
-原样留着就只能停在当时那一张。SingleFile 存出来也是这样。
+Swiper.js 做的轮播（小红书多图笔记）和微信公众号贴图页的自定义轮播（`.share_media` + `.swiper_item`）
+都靠 JS 挪 `transform` 换图，存下来不许跑脚本（头上有 CSP），原样留着就只能停在当时那一张。SingleFile 存出来也是这样。
 
-`src/snapshot.js` 的 `snapCarousels` 把它换成纯 CSS 的：
+`src/snapshot.js` 的 `snapCarousels` 把它们统一换成纯 CSS 的：
 
-- loop 模式首尾复制出来的几张（`swiper-slide-duplicate`）去掉，按 `data-swiper-slide-index` 排回原顺序；
-  `swiper-wrapper` 上的 `transform` 去掉
+- Swiper.js 的 loop 模式首尾复制出来的几张（`swiper-slide-duplicate`）去掉，按 `data-swiper-slide-index` 排回原顺序；
+  轨道元素打上 `.web-extract-carousel-track` 并去掉行内 `transform` / `transition`
+- 公众号贴图页先由站点规则 `prepare` 从 `.swiper_item[data-src]` 补齐被隐藏或尚未渲染 `<img>` 的几张，当前页序号从原站指示器读出
 - 每张前面一个隐藏的 `<input type=radio>`，当时停在哪张就选中哪个
 - 每张里面补上左右箭头、「2/4」页码、一排圆点，都是指向别的 radio 的 `<label>`，点了就切过去；
   第一张没有「上一张」，最后一张没有「下一张」
-- Node 那边按页面上最多那个轮播的张数补规则：「第 k 个 radio 没选中 → 第 k 张 `display:none`」。
+- Node / 扩展那边按页面上最多那个轮播的张数补规则：「第 k 个 radio 没选中 → 第 k 张 `display:none`」。
   只藏不显，留下那张用的还是站点自己的 `display`
 - 藏起来的几张去掉 `loading="lazy"`，点过去不用等
 
 站点自己那套箭头、页码要 JS 才动，在规则的 `styledDrop` 里删（小红书：`.fraction`、`.arrow-controller`、
-`.slider-pagination-container`）。只有一张图的轮播只去掉复制品和 `transform`，不加控件。
+`.slider-pagination-container`；公众号贴图页：`.swiper_switch_pc`、`.swiper_indicator_switch_wrp_pc`、
+`.swiper_indicator_wrp` 等；PC 缩略图栏 `.swiper_indicator_wrp_pc` 保留并改成纯 CSS 点击切换，左右箭头放到外框两侧留白不压图）。只有一张图的轮播只去掉复制品和 `transform`，不加控件。
 
 ## 评论区
 

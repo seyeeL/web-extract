@@ -402,9 +402,84 @@ test('图片轮播换成纯 CSS 的：去掉复制品按原顺序排，每张带
 
 	// Node 那边按张数补规则：第 k 个 radio 没选中，第 k 张藏起来
 	const { html } = await styledHtml(XHS_PAGE, 'https://www.xiaohongshu.com/explore/69b8dd39000000001e00dde9', { fetchImpl: fakeFetch() });
-	assert.match(html, /\.web-extract-carousel>\.web-extract-carousel-radio:nth-of-type\(3\):not\(:checked\)~\.swiper-wrapper>\.web-extract-carousel-slide:nth-child\(3\)\{display:none!important\}/);
+	assert.match(html, /\.web-extract-carousel>\.web-extract-carousel-radio:nth-of-type\(3\):not\(:checked\)~\.web-extract-carousel-track>\.web-extract-carousel-slide:nth-child\(3\),/);
 	assert.doesNotMatch(html, /nth-of-type\(4\)/);
 	assert.doesNotMatch(html, /<script/i);
+});
+
+// 微信公众号贴图页：自定义 Vue 轮播（.share_media > flex 轨道 > .swiper_item），
+// 稍远的图 <img> 挂 display:none，更远的只有 .swiper_item[data-src]
+const WX_IMG_PAGE = `<!DOCTYPE html><html><head><title>AI 旅行规划神器</title></head><body class="page_share_img">
+<div id="img_swiper_placeholder" aria-hidden="true" style="visibility:hidden"><div class="share_media"><div class="swiper_item"><div class="swiper_item_img"><img src="https://mmbiz.qpic.cn/1.webp"></div></div></div></div>
+<div id="page_top_area"><div class="share_media_swiper_wrp"><div class="share_media_swiper"><div class="share_media" style="height:800px">
+<div style="width:100%;height:100%;display:flex;transform:translate3d(-600px,0px,0px);transition:transform 0.3s">
+<div class="swiper_item" data-src="https://mmbiz.qpic.cn/1.png"><div class="swiper_item_img"><img src="https://mmbiz.qpic.cn/1.webp" style="width:100%"></div></div>
+<div class="swiper_item" data-src="https://mmbiz.qpic.cn/2.png"><div class="swiper_item_img"><img src="https://mmbiz.qpic.cn/2.webp" style="width:100%;display:none"></div></div>
+<div class="swiper_item" data-src="https://mmbiz.qpic.cn/3.png"><div class="swiper_item_img"></div></div>
+</div></div></div>
+<div class="swiper_indicator_wrp_pc"><ol class="swiper_indicator_list_pc">
+<li class="swiper_indicator_item_pc">1</li>
+<li class="swiper_indicator_item_pc swiper_indicator_item_pc_current">2</li>
+<li class="swiper_indicator_item_pc">3</li>
+</ol></div>
+<div class="swiper_switch_pc"><button>prev</button><button>next</button></div>
+</div></div>
+<div id="js_content"><div id="js_image_content"><p id="js_image_desc" class="share_notice">开源旅行规划工具。</p></div></div>
+<span id="js_wx_follow_nickname">GitHub宝典</span>
+</body></html>`;
+
+test('公众号贴图页轮播换成纯 CSS 的：补齐隐藏和未渲染的图，箭头放外框两侧不压图，保留当前页与可点缩略图栏', async () => {
+	const url = 'https://mp.weixin.qq.com/s/test-img-post';
+	const snap = snapshotDocument(parseHTML(WX_IMG_PAGE).document, url);
+	const { document } = parseHTML(`<html>${snap.body}</html>`);
+	const box = document.querySelector('#page_top_area .share_media_swiper_wrp');
+	assert.ok(box.classList.contains('web-extract-carousel'));
+	const track = box.querySelector('.web-extract-carousel-track');
+	assert.ok(track);
+	assert.doesNotMatch(track.getAttribute('style') ?? '', /transform|transition/i, 'transform 和 transition 去掉');
+
+	const slides = Array.from(track.children);
+	assert.equal(slides.length, 3);
+	assert.ok(slides.every((s) => s.classList.contains('web-extract-carousel-slide')));
+	assert.deepEqual(
+		slides.map((s) => s.querySelector('img')?.getAttribute('src')),
+		['https://mmbiz.qpic.cn/1.webp', 'https://mmbiz.qpic.cn/2.webp', 'https://mmbiz.qpic.cn/3.png'],
+	);
+	assert.doesNotMatch(slides[1].querySelector('img').getAttribute('style') ?? '', /display\s*:\s*none/i);
+
+	// 当前页从原站 .swiper_indicator_item_pc_current 读出来：第 2 张选中
+	const radios = Array.from(box.querySelectorAll(':scope > input[type="radio"]'));
+	assert.deepEqual(radios.map((r) => r.hasAttribute('checked')), [false, true, false]);
+
+	// 左右箭头放在外层 .share_media_swiper 的 controls 里（不压在图片上）
+	const navs = Array.from(box.querySelectorAll('.share_media_swiper > .web-extract-carousel-controls > .web-extract-carousel-nav'));
+	assert.equal(navs.length, 3);
+	assert.equal(navs[0].querySelector('.web-extract-carousel-prev'), null);
+	assert.equal(navs[0].querySelector('.web-extract-carousel-next').getAttribute('for'), 'web-extract-c1-2');
+	assert.equal(navs[1].querySelector('.web-extract-carousel-prev').getAttribute('for'), 'web-extract-c1-1');
+	assert.equal(navs[2].querySelector('.web-extract-carousel-next'), null);
+
+	// 底部 PC 缩略图栏留着并改成可点击 label，不再往图上叠页码和圆点；原站 JS 箭头删掉
+	const thumbs = Array.from(box.querySelectorAll('.swiper_indicator_item_pc > label.web-extract-carousel-thumb'));
+	assert.deepEqual(thumbs.map((l) => l.getAttribute('for')), ['web-extract-c1-1', 'web-extract-c1-2', 'web-extract-c1-3']);
+	assert.equal(box.querySelector('.swiper_indicator_item_pc_current'), null, '静态高亮类名去掉，改由 :checked 控');
+	assert.equal(box.querySelector('.web-extract-carousel-count'), null);
+	assert.equal(box.querySelector('.web-extract-carousel-dots'), null);
+	assert.equal(document.querySelector('.swiper_switch_pc'), null);
+	assert.equal(document.querySelector('#img_swiper_placeholder .web-extract-carousel'), null);
+
+	const { html } = await styledHtml(WX_IMG_PAGE, url, { fetchImpl: fakeFetch() });
+	assert.match(html, /\.web-extract-carousel>\.web-extract-carousel-radio:nth-of-type\(3\):not\(:checked\)~\* \.web-extract-carousel-track>\.web-extract-carousel-slide:nth-child\(3\)\{display:none!important\}/);
+	assert.match(html, /\.web-extract-carousel>\.web-extract-carousel-radio:nth-of-type\(3\):not\(:checked\)~\* \.web-extract-carousel-controls>\.web-extract-carousel-nav:nth-child\(3\)\{display:none!important\}/);
+	assert.match(html, /\.web-extract-carousel>\.web-extract-carousel-radio:nth-of-type\(3\):checked~\.swiper_indicator_wrp_pc \.swiper_indicator_item_pc:nth-child\(3\):after/);
+	assert.doesNotMatch(html, /nth-of-type\(4\)/);
+
+	// --article 模式（没有外框和缩略图栏）退回图片内轮播和圆点，仍保留全部图片
+	const articleSnap = snapshotDocument(parseHTML(WX_IMG_PAGE).document, url, { articleOnly: true });
+	const { document: artDoc } = parseHTML(`<html>${articleSnap.body}</html>`);
+	assert.equal(artDoc.querySelectorAll('.web-extract-carousel-slide img').length, 3);
+	assert.equal(artDoc.querySelectorAll('.web-extract-carousel-radio').length, 3);
+	assert.equal(artDoc.querySelectorAll('.web-extract-carousel-count').length, 3);
 });
 
 test('图片轮播：只有一张就不加控件，也不补轮播样式', async () => {

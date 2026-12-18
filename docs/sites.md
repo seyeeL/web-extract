@@ -69,18 +69,23 @@ web-extract 走默认规则提取正文，大部分文章页不用配置就能�
 | 文案和图片分家 | 文案只有 `#js_image_desc` 一段，图片在页面顶部的 swiper 里，两块没有共同的正文容器 | `root` 里分别点名，文字在前 |
 | `#js_content` 变了内容 | 这种页面上 `#js_content` 装的是赞赏面板，整块收进来正文会变成「微信扫一扫赞赏作者」 | `#js_content:not(:has(#js_image_content))` |
 | 占位 swiper | 顶上还有个 `aria-hidden` 的占位 swiper，装着同一张首图 | 图片选择器限定在 `#page_top_area` 下 |
-| 短文案被当噪声 | 文案挂在 `p.share_notice` 上，命中弱证据词 `share`，一两句话又够不着 200 字保命线，整块被删 | `keep: ['#js_image_desc']` |
+| 短文案与轮播容器被当噪声 | 文案挂在 `p.share_notice`、轮播挂在 `.share_media`，都命中弱证据词 `share`，字数不够 200 字会被整块删掉 | `keep: ['#js_image_desc', '.share_media']` |
+| 远处的图隐藏或未渲染 | 图多时（如 8 张）只给当前前后几张显示 `<img>`，稍远的挂 `display:none`（存 HTML 时会被当不可见删掉），更远的干脆没渲染 `<img>` | `prepare` 从 `.swiper_item[data-src]` 补齐 `<img>` 并去掉 `display:none` |
 | 没有 `#js_name` | 分享型页面的号名只在关注条上，`meta author` 还经常是空串 | `author` 补上 `#js_wx_follow_nickname` |
 
 **两条路必须互斥。** `#js_image_desc` 套在 `#js_content` 里，两个选择器都命中的话，`root`
 的嵌套去重只会留下最外层的 `#js_content`，文案反而丢了。`:not(:has(#js_image_content))`
 就是让普通图文那条路在贴图页上不命中。
 
-**图片一次全在 DOM 里。** 五张图的贴图页实测渲染出五个 `.swiper_item_img`，`src` 都是
-真地址，没有懒加载占位，也没有 swiper 循环滚动的复制品（和小红书相反）。
+**`--html` 纯 CSS 轮播**（2026-12-18）：公众号贴图页用的是自定义 Vue 轮播（`.share_media` 下
+一层 flex 轨道加 `.swiper_item`），不是标准 Swiper.js。`snapCarousels` 会把它换成纯 CSS 切换
+（当前页序号从原站指示器读出）：整页 PC 版式下左右箭头放在外框 `.share_media_swiper` 两侧留白里不压图，
+底部缩略图栏（`.swiper_indicator_wrp_pc`）改成可点切换并保留绿框高亮；`styledDrop` 只删掉原站依赖 JS
+的箭头、缩略图滚动按钮和移动端圆点（`.swiper_switch_pc`、`.swiper_indicator_switch_wrp_pc`、`.swiper_indicator_wrp` 等）。
 
 **不用换原图地址。** 页面上的 `src` 带 `tp=webp`，和数据里的 `cdn_url` 是同一张图的两种
-编码：实测 1242×1660 完全一致，webp 88 KB、jpeg 145 KB。webp 更小，直接用页面上那个。
+编码：实测 1242×1660 完全一致，webp 88 KB、jpeg 145 KB。可见的几张直接用页面上的 webp，
+未渲染的几张从 `.swiper_item[data-src]` 补齐。
 
 ### 微博
 

@@ -71,9 +71,35 @@ test('公众号分享型页面也要能取到号名', () => {
 	assert.ok(wx.author.includes('#js_wx_follow_nickname'), '分享型页面的号名在关注条上');
 });
 
-test('公众号贴图页的短文案不按类名删', () => {
-	// p.share_notice 命中弱证据词 share，一两句话又够不着 200 字的保命线
-	assert.deepEqual(wx.keep, ['#js_image_desc']);
+test('公众号贴图页的短文案和轮播容器不按类名删', () => {
+	// p.share_notice 和 .share_media 都命中弱证据词 share，字数不够 200 字会被误删
+	assert.deepEqual(wx.keep, ['#js_image_desc', '.share_media']);
+});
+
+test('公众号贴图页：display:none 和未渲染 <img> 的后几张从 .swiper_item[data-src] 补齐', () => {
+	const page = `<!DOCTYPE html><html><head><title>旅行工具</title></head><body class="page_share_img">
+<div id="img_swiper_placeholder" aria-hidden="true"><div class="share_media"><div class="swiper_item"><div class="swiper_item_img"><img src="https://mmbiz.qpic.cn/1.webp"></div></div></div></div>
+<div id="page_top_area"><div class="share_media_swiper_wrp"><div class="share_media_swiper"><div class="share_media">
+<div style="display:flex;transform:translate3d(0,0,0)">
+<div class="swiper_item" data-src="https://mmbiz.qpic.cn/1.png"><div class="swiper_item_img"><img src="https://mmbiz.qpic.cn/1.webp" style="width:100%"></div></div>
+<div class="swiper_item" data-src="https://mmbiz.qpic.cn/2.png"><div class="swiper_item_img"><img src="https://mmbiz.qpic.cn/2.webp" style="width:100%;display:none"></div></div>
+<div class="swiper_item" data-src="https://mmbiz.qpic.cn/3.png"><div class="swiper_item_img"></div></div>
+</div></div></div></div></div>
+<div id="js_content"><div id="js_image_content"><p id="js_image_desc" class="share_notice">很短的一句文案。</p></div><div>微信扫一扫赞赏作者</div></div>
+<span id="js_wx_follow_nickname">测试号</span><span id="publish_time">2026-12-01</span>
+</body></html>`;
+	const article = extractArticle(parseHTML(page).document, 'https://mp.weixin.qq.com/s/test');
+	const md = htmlToMarkdown(article.root);
+	assert.equal(article.author, '测试号');
+	assert.match(md, /很短的一句文案。/);
+	assert.doesNotMatch(md, /赞赏作者/);
+	const imgs = Array.from(article.root.querySelectorAll('img')).map((img) => img.getAttribute('src'));
+	assert.deepEqual(imgs, [
+		'https://mmbiz.qpic.cn/1.webp',
+		'https://mmbiz.qpic.cn/2.webp',
+		'https://mmbiz.qpic.cn/3.png',
+	]);
+	assert.doesNotMatch(article.root.querySelectorAll('img')[1].getAttribute('style') ?? '', /display\s*:\s*none/i);
 });
 
 test('微博的两位年份补成四位', () => {

@@ -763,6 +763,37 @@ function formatZsxqQuestion(doc, el) {
 	return parts;
 }
 
+/**
+ * 公众号贴图页的轮播只把当前前后几张放进可见 DOM：稍远几张的 <img> 挂着 display:none
+ * （整页存 HTML 时会被 snapWalkLive 当不可见元素删掉），更远的干脆还没渲染出 <img>。
+ * 真实地址每一张都挂在 .swiper_item 的 data-src 上，这里统一补齐并去掉隐藏样式，
+ * 让 Markdown 提取和纯 CSS 轮播都能拿到全部图片。
+ */
+function prepareWechatSwiper(root) {
+	const doc = root.ownerDocument;
+	if (!doc) return;
+	for (const item of Array.from(root.querySelectorAll('.swiper_item'))) {
+		const holder = item.querySelector('.swiper_item_img') ?? item;
+		const existing = holder.querySelector('img');
+		const dataSrc = (item.getAttribute('data-src') ?? '').trim();
+		if (existing) {
+			const style = String(existing.getAttribute('style') ?? '')
+				.split(';')
+				.filter((decl) => decl.trim() && !/^\s*display\s*:\s*none\s*$/i.test(decl))
+				.join(';');
+			if (style) existing.setAttribute('style', style);
+			else existing.removeAttribute('style');
+			if (!existing.getAttribute('src') && dataSrc) existing.setAttribute('src', dataSrc);
+			continue;
+		}
+		if (!dataSrc) continue;
+		const img = doc.createElement('img');
+		img.setAttribute('src', dataSrc);
+		img.setAttribute('style', 'width: 100%; max-height: 100%; object-fit: contain;');
+		holder.appendChild(img);
+	}
+}
+
 export const SITE_RULES = [
 	{
 		name: '微信公众号',
@@ -775,14 +806,28 @@ export const SITE_RULES = [
 		// 文字排在图片前面：贴图最多二十张，图放前面要翻很久才看得到文案。
 		// swiper 只认 #page_top_area 下的那份：顶上还有个 aria-hidden 的占位 swiper，
 		// 里面是同一张首图，不限定范围首图会重复一遍。
+		// 收 .share_media 而不是单个 .swiper_item_img：这样多图轮播外层结构完整（--article
+		// 也能转成纯 CSS 轮播），且靠 prepare 补齐没渲染 <img> 的后几张；.swiper_item_img
+		// 留着兜底，和 .share_media 是嵌套关系不会重复。
 		root: [
 			'#js_image_desc',
+			'#page_top_area .share_media',
 			'#page_top_area .swiper_item_img',
 			'#js_content:not(:has(#js_image_content))',
 		],
-		// 文案挂在 p.share_notice 上：命中弱证据词 share，一两句话又够不着 200 字的
-		// 保命线，不点名保护就会被按类名整块删掉
-		keep: ['#js_image_desc'],
+		// 文案挂在 p.share_notice 上、轮播挂在 .share_media 上：都命中弱证据词 share，
+		// 字数不够 200 字保命线会被按类名整块删掉
+		keep: ['#js_image_desc', '.share_media'],
+		prepare: prepareWechatSwiper,
+		// 公众号贴图页自带的左右箭头、缩略图栏滚动箭头、移动端圆点都要 JS 才动，换成纯 CSS 轮播后删掉；
+		// PC 缩略图栏（.swiper_indicator_wrp_pc）留着，由 snapCarousels 改成可点切换的纯 CSS 缩略图
+		styledDrop: [
+			'.swiper_switch_pc',
+			'.swiper_indicator_switch_wrp_pc',
+			'.swiper_indicator_wrp',
+			'.swiper_tips_counter_area_wrp',
+			'.swiper_indicator_scrub_cover',
+		],
 		// 分享型页面（贴图、纯文字）没有 #js_name，公众号名只在关注条上；这两种页面的
 		// meta author 还经常是空串，兜不住。普通图文两个元素都有，#js_name 在前面，
 		// 取到的是同一个名字

@@ -64,12 +64,12 @@ const FIX_CSS = [
 
 // 换成纯 CSS 的图片轮播（snapshot.js 的 snapCarousels）：第 k 个 radio 没选中就把第 k 张藏起来，
 // 箭头、页码、圆点浮在图上。规则按张数生成，到页面上最多那个轮播的张数为止
-function carouselCss(max) {
+function carouselCss(max, { hasControls = false, hasThumbs = false } = {}) {
 	const c = `.${SNAPSHOT_CAROUSEL_CLASS}`;
 	const rules = [
 		`${c}{position:relative}`,
 		`${c}>${c}-radio{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}`,
-		`${c}>.swiper-wrapper{transform:none!important;transition:none!important}`,
+		`${c} ${c}-track{transform:none!important;transition:none!important}`,
 		`${c}-slide{position:relative}`,
 		`${c}-prev,${c}-next{position:absolute;top:50%;z-index:5;width:32px;height:32px;margin-top:-16px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 1px 4px rgba(0,0,0,.25);color:#333;font:26px/29px sans-serif;text-align:center;cursor:pointer;user-select:none}`,
 		`${c}-prev{left:12px}`,
@@ -79,8 +79,31 @@ function carouselCss(max) {
 		`${c}-dots label{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.5);cursor:pointer}`,
 		`${c}-dots label.on{background:#fff}`,
 	];
+	if (hasControls) {
+		rules.push(
+			`${c}-controls{position:absolute;inset:0;z-index:5;pointer-events:none}`,
+			`${c}-controls ${c}-prev,${c}-controls ${c}-next{pointer-events:auto}`,
+			`${c}-controls ${c}-prev{left:24px}`,
+			`${c}-controls ${c}-next{right:24px}`,
+		);
+	}
+	if (hasThumbs) {
+		rules.push(
+			`${c}>.swiper_indicator_wrp_pc{overflow-x:auto!important}`,
+			`${c}>.swiper_indicator_wrp_pc .swiper_indicator_list_pc{transform:none!important;transition:none!important}`,
+			`${c}-thumb{position:absolute;inset:0;z-index:2;cursor:pointer}`,
+		);
+	}
 	for (let k = 1; k <= max; k += 1) {
-		rules.push(`${c}>${c}-radio:nth-of-type(${k}):not(:checked)~.swiper-wrapper>${c}-slide:nth-child(${k}){display:none!important}`);
+		rules.push(
+			`${c}>${c}-radio:nth-of-type(${k}):not(:checked)~${c}-track>${c}-slide:nth-child(${k}),${c}>${c}-radio:nth-of-type(${k}):not(:checked)~* ${c}-track>${c}-slide:nth-child(${k}){display:none!important}`,
+		);
+		if (hasControls) {
+			rules.push(`${c}>${c}-radio:nth-of-type(${k}):not(:checked)~* ${c}-controls>${c}-nav:nth-child(${k}){display:none!important}`);
+		}
+		if (hasThumbs) {
+			rules.push(`${c}>${c}-radio:nth-of-type(${k}):checked~.swiper_indicator_wrp_pc .swiper_indicator_item_pc:nth-child(${k}):after{border:2px solid var(--weui-BRAND,#07c160)!important}`);
+		}
 	}
 	return rules.join('');
 }
@@ -552,8 +575,10 @@ export async function buildStyledHtml(snap, options = {}) {
 		assetStats = { saved: map.size };
 	}
 
-	const carousels = Array.from(doc.querySelectorAll(`.${SNAPSHOT_CAROUSEL_CLASS} > .swiper-wrapper`));
+	const carousels = Array.from(doc.querySelectorAll(`.${SNAPSHOT_CAROUSEL_CLASS} .${SNAPSHOT_CAROUSEL_CLASS}-track`));
 	const maxSlides = Math.max(0, ...carousels.map((el) => el.children.length));
+	const hasControls = Boolean(doc.querySelector(`.${SNAPSHOT_CAROUSEL_CLASS}-controls`));
+	const hasThumbs = Boolean(doc.querySelector(`.${SNAPSHOT_CAROUSEL_CLASS}-thumb`));
 
 	const siteCss = siteCssFor(snap.url, options.siteStyles);
 	const head = [
@@ -574,7 +599,7 @@ export async function buildStyledHtml(snap, options = {}) {
 		sharedCss ? `<style>${sharedCss}</style>` : '',
 		css ? `<style>${css.replace(/<\/style/gi, '<\\/style')}</style>` : '',
 		snap.mode === 'article' ? `<style>${FIX_CSS}</style>` : '',
-		maxSlides ? `<style>${carouselCss(maxSlides)}</style>` : '',
+		maxSlides ? `<style>${carouselCss(maxSlides, { hasControls, hasThumbs })}</style>` : '',
 		// 站点补的 CSS 放最后，盖过站点自己的
 		siteCss ? `<style>${siteCss.replace(/<\/style/gi, '<\\/style')}</style>` : '',
 	].filter(Boolean).join('\n');
